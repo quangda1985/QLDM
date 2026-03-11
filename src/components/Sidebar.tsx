@@ -44,6 +44,11 @@ export default function Sidebar({ filters, onFilterChange, breweries, materials 
                             ⚙️ Hệ số Plato
                         </Link>
                     </li>
+                    <li>
+                        <Link href="/data" className={`nav-link ${pathname === '/data' ? 'active' : ''}`}>
+                            🗂️ Quản Lý Data
+                        </Link>
+                    </li>
                 </ul>
             </nav>
 

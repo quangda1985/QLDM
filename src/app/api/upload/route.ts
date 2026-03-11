@@ -223,3 +223,87 @@ async function handleEnergyUpload(buffer: ArrayBuffer, filename: string, fileUrl
         preview: data.slice(0, 10),
     });
 }
+
+/**
+ * GET /api/upload
+ * List all uploads
+ */
+export async function GET() {
+    const { data: uploads, error } = await supabase
+        .from('dm_uploads')
+        .select('*')
+        .order('uploaded_at', { ascending: false });
+
+    if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ uploads: uploads || [] });
+}
+
+/**
+ * DELETE /api/upload
+ * Delete an upload and all related data
+ * Body: { uploadId: string } or { deleteAll: true }
+ */
+export async function DELETE(request: NextRequest) {
+    try {
+        const body = await request.json();
+        const { uploadId, deleteAll } = body;
+
+        if (deleteAll) {
+            // Delete ALL data
+            await supabase.from('brewery_kpi_summary').delete().neq('id', '');
+            await supabase.from('kpi_scores').delete().neq('id', '');
+            await supabase.from('nvl_usage').delete().neq('id', '');
+            await supabase.from('energy_data').delete().neq('id', '');
+            await supabase.from('dm_data').delete().neq('id', '');
+            await supabase.from('dm_uploads').delete().neq('id', '');
+
+            return NextResponse.json({ success: true, message: 'Đã xóa toàn bộ dữ liệu' });
+        }
+
+        if (!uploadId) {
+            return NextResponse.json({ error: 'uploadId or deleteAll required' }, { status: 400 });
+        }
+
+        // Get upload info for storage cleanup
+        const { data: upload } = await supabase
+            .from('dm_uploads')
+            .select('*')
+            .eq('id', uploadId)
+            .single();
+
+        if (!upload) {
+            return NextResponse.json({ error: 'Upload not found' }, { status: 404 });
+        }
+
+        // Delete related data (cascade order)
+        await supabase.from('brewery_kpi_summary').delete().eq('upload_id', uploadId);
+        await supabase.from('kpi_scores').delete().eq('upload_id', uploadId);
+        await supabase.from('nvl_usage').delete().eq('upload_id', uploadId);
+        await supabase.from('energy_data').delete().eq('upload_id', uploadId);
+        await supabase.from('dm_data').delete().eq('upload_id', uploadId);
+
+        // Delete storage file
+        if (upload.file_url) {
+            const path = upload.file_url.split('/excel-uploads/')[1];
+            if (path) {
+                await supabase.storage.from('excel-uploads').remove([decodeURIComponent(path)]);
+            }
+        }
+
+        // Delete upload record
+        await supabase.from('dm_uploads').delete().eq('id', uploadId);
+
+        return NextResponse.json({
+            success: true,
+            message: `Đã xóa: ${upload.filename}`,
+            deletedUpload: upload,
+        });
+    } catch (error) {
+        return NextResponse.json({
+            error: `Server error: ${error instanceof Error ? error.message : 'Unknown'}`
+        }, { status: 500 });
+    }
+}
